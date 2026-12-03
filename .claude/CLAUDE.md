@@ -2401,3 +2401,10 @@ WEEK 9-10: Polish + Pitch
 *Claude Code: read this file at the start of every session.
 When in doubt about a convention, check this file before asking.
 Keep this file updated as the project evolves — it is the source of truth.*
+
+## WeCr8 Memory (project memory)
+Zach's local, capi.dev-compatible memory API holds this project's context, decisions and his Obsidian notes. It is Tailscale-only (http://100.91.58.31:8797).
+- Before answering questions about this project's history, decisions or setup, search it: MCP tool `memory_search` (server `wecr8-memory`), or `mem search "question" --project tendercells`.
+- After meaningful work, save 1-2 durable, non-secret facts: `mem add "..." --project jarvis --category decision`.
+- Never commit, print or log a key. Keys live outside the repo (`~/memory-api/data/keys/<project>.key` on the Mac). Don't forget or edit memories unless Zach asks.
+- Reference: `~/memory-api/AGENT-USAGE.md`

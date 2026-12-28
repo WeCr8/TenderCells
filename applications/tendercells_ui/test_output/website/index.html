@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/assets/images/tc-mark.svg" />
-    <link rel="apple-touch-icon" href="/assets/images/tender_cells_logo.png" />
+    <link rel="apple-touch-icon" href="/brand/tendercells-icon-square-512.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TenderCells - Open-Source Smart Animal Care</title>
     <meta name="description" content="TenderCells is an open-source agricultural engineering ecosystem for smart animal care, STEM education, 4-H, FFA, homesteaders, makers, and future engineers." />
@@ -82,8 +83,10 @@
             "@id": "https://tendercells.com/#organization",
             "name": "TenderCells",
             "url": "https://tendercells.com/",
-            "logo": "https://tendercells.com/assets/images/tender-cells-logo.svg",
-            "sameAs": ["https://github.com/WeCr8/TenderCells"],
+            "logo": "https://tendercells.com/brand/tendercells-icon-512.png",
+            "sameAs": [
+              "https://github.com/WeCr8/TenderCells"
+            ],
             "description": "Tender Cells is an open-source animal-care and agricultural automation ecosystem for connecting sensors, cameras, robotics, automation and educational projects."
           },
           {
@@ -94,17 +97,28 @@
             "applicationCategory": "BusinessApplication",
             "operatingSystem": "Web",
             "isAccessibleForFree": true,
-            "publisher": { "@id": "https://tendercells.com/#organization" },
+            "publisher": {
+              "@id": "https://tendercells.com/#organization"
+            },
             "description": "Tender Cells OS is an open-source agricultural digital-twin platform that models farms and homesteads as connected digital entities - animals, habitats, sensors, cameras, robots, environmental data, schedules and automation. Start with simulated entities and progressively connect physical hardware. Working software with a public simulation; production hardware is not yet available.",
-            "keywords": "farm digital twin, agriculture digital twin, open source farm automation, livestock monitoring, agricultural robotics simulation"
+            "keywords": "farm digital twin, agriculture digital twin, open source farm automation, livestock monitoring, agricultural robotics simulation",
+            "image": "https://tendercells.com/assets/images/os/os-property-layout.jpg"
           },
           {
             "@type": "WebSite",
             "@id": "https://tendercells.com/#website",
             "url": "https://tendercells.com/",
             "name": "TenderCells",
-            "publisher": { "@id": "https://tendercells.com/#organization" },
-            "about": ["smart animal care", "smart chicken coops", "agricultural robotics", "open-source agriculture", "STEM education"]
+            "publisher": {
+              "@id": "https://tendercells.com/#organization"
+            },
+            "about": [
+              "smart animal care",
+              "smart chicken coops",
+              "agricultural robotics",
+              "open-source agriculture",
+              "STEM education"
+            ]
           },
           {
             "@type": "SoftwareApplication",
@@ -113,21 +127,37 @@
             "applicationCategory": "EducationalApplication",
             "operatingSystem": "Web",
             "url": "https://tendercells.com/app/demo",
-            "description": "A no-signup browser demo that seeds local smart animal-care products, flocks, schedules, property layout, and device concepts."
+            "description": "A no-signup browser demo that seeds local smart animal-care products, flocks, schedules, property layout, and device concepts.",
+            "image": "https://tendercells.com/assets/images/demos/coop-camera-demo.png"
           },
           {
             "@type": "EducationalOrganization",
             "@id": "https://tendercells.com/education#education",
             "name": "TenderCells Education",
             "url": "https://tendercells.com/education",
-            "parentOrganization": { "@id": "https://tendercells.com/#organization" },
+            "parentOrganization": {
+              "@id": "https://tendercells.com/#organization"
+            },
             "description": "TenderCells education resources help 4-H members, FFA students, homeschool families, classrooms, makers, and young engineers build smart animal-care automation projects.",
             "audience": [
-              { "@type": "Audience", "audienceType": "4-H members" },
-              { "@type": "Audience", "audienceType": "FFA students" },
-              { "@type": "Audience", "audienceType": "homeschool families" },
-              { "@type": "Audience", "audienceType": "young engineers" }
-            ]
+              {
+                "@type": "Audience",
+                "audienceType": "4-H members"
+              },
+              {
+                "@type": "Audience",
+                "audienceType": "FFA students"
+              },
+              {
+                "@type": "Audience",
+                "audienceType": "homeschool families"
+              },
+              {
+                "@type": "Audience",
+                "audienceType": "young engineers"
+              }
+            ],
+            "logo": "https://tendercells.com/brand/tendercells-icon-512.png"
           },
           {
             "@type": "Course",
@@ -135,8 +165,11 @@
             "name": "TenderCells Young Engineer Build Path",
             "url": "https://tendercells.com/education#young-engineers",
             "description": "A practical path from public demo exploration to module building, project documentation, and open-source contribution for agricultural robotics students.",
-            "provider": { "@id": "https://tendercells.com/#organization" },
-            "educationalLevel": "K-12, homeschool, 4-H, FFA, makerspace"
+            "provider": {
+              "@id": "https://tendercells.com/#organization"
+            },
+            "educationalLevel": "K-12, homeschool, 4-H, FFA, makerspace",
+            "image": "https://tendercells.com/assets/images/demos/tendercells-education-format.png"
           },
           {
             "@type": "Course",
@@ -144,7 +177,9 @@
             "name": "TenderCells Academy",
             "url": "https://tendercells.com/academy",
             "description": "Agricultural robotics curriculum for smart animal care, open-source farming, robotics, sensors, computer vision, data science, and safe automation.",
-            "provider": { "@id": "https://tendercells.com/#organization" },
+            "provider": {
+              "@id": "https://tendercells.com/#organization"
+            },
             "educationalLevel": "K-12, homeschool, 4-H, FFA, makerspace",
             "teaches": [
               "agricultural robotics",
@@ -153,31 +188,55 @@
               "computer vision",
               "environmental sensing",
               "data science"
-            ]
+            ],
+            "image": "https://tendercells.com/assets/images/demos/tendercells-education-format.png"
           },
           {
             "@type": "ItemList",
             "@id": "https://tendercells.com/#student-project-pages",
             "name": "TenderCells student project pages",
             "itemListElement": [
-              { "@type": "ListItem", "position": 1, "url": "https://tendercells.com/4h", "name": "4-H STEM Projects With TenderCells" },
-              { "@type": "ListItem", "position": 2, "url": "https://tendercells.com/ffa", "name": "FFA Agricultural Technology Projects" },
-              { "@type": "ListItem", "position": 3, "url": "https://tendercells.com/homeschool", "name": "Homeschool STEM and Homesteading Projects" },
-              { "@type": "ListItem", "position": 4, "url": "https://tendercells.com/science-fair", "name": "Science Fair Agricultural Robotics Projects" }
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "url": "https://tendercells.com/4h",
+                "name": "4-H STEM Projects With TenderCells"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "url": "https://tendercells.com/ffa",
+                "name": "FFA Agricultural Technology Projects"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "url": "https://tendercells.com/homeschool",
+                "name": "Homeschool STEM and Homesteading Projects"
+              },
+              {
+                "@type": "ListItem",
+                "position": 4,
+                "url": "https://tendercells.com/science-fair",
+                "name": "Science Fair Agricultural Robotics Projects"
+              }
             ]
           },
           {
-            "@type": "Product",
-            "@id": "https://tendercells.com/shop/roaming-roost#product",
+            "@type": "CreativeWork",
+            "@id": "https://tendercells.com/shop/roaming-roost#concept",
             "name": "Roaming Roost",
             "url": "https://tendercells.com/shop/roaming-roost",
             "image": "https://tendercells.com/assets/images/products/roaming-roost-concept.png",
             "description": "Roaming Roost is a mobile pasture coop concept for automated rotation, docking, GPS boundaries, and smart animal-care education projects.",
-            "brand": { "@id": "https://tendercells.com/#organization" }
+            "creator": {
+              "@id": "https://tendercells.com/#organization"
+            },
+            "genre": "Product concept"
           }
         ]
       }
-    </script>
+      </script>
     <link rel="alternate" type="application/xml" href="/api/tendercells-backend.xml" title="Tender Cells backend (machine-readable API, MQTT topics, robots)" />
   </head>
   <body>

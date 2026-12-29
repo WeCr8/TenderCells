@@ -7,6 +7,7 @@
 // and the yard gets terrain presets, a surrounding field, grass tufts and a tree line
 // instead of a flat green slab.
 import * as THREE from 'three';
+import { withPads, type GroundPad } from '../../lib/three/grounding';
 import { heightAt, TERRAIN_KINDS, zoneAt, type TerrainKind, type TerrainLayers, type TerrainZone } from '../property/terrain';
 
 export type TerrainPreset = 'lawn' | 'pasture' | 'dry' | 'snow';
@@ -118,6 +119,11 @@ interface SceneryOptions {
   cameraFar: number;
   /** Terrain zones + elevation (property coords); omitted = flat single-preset yard. */
   terrain?: TerrainLayers;
+  /**
+   * The full ground surface (sceneSurfaceFn, incl. building pads). When given, the ground
+   * and zone meshes follow it exactly, so items placed with the same function touch them.
+   */
+  surface?: SceneHeightFn;
 }
 
 /** Scene-space ground height function: (sceneX, sceneZ) -> y, feet. */
@@ -133,6 +139,40 @@ export type SceneHeightFn = (x: number, z: number) => number;
 export function sceneHeightFn(terrain: TerrainLayers | undefined, widthFt: number, depthFt: number): SceneHeightFn {
   if (!terrain) return () => 0;
   return (x, z) => heightAt(terrain, x + widthFt / 2, z + depthFt / 2);
+}
+
+/**
+ * The ground mesh's gentle mowing undulation (+/-0.24 ft), in scene coordinates.
+ * FIX(2026-12-29): this used to live only inside the ground mesh, so items placed with
+ * sceneHeightFn() floated over its dips and sank into its rises.
+ */
+export function yardUndulation(x: number, z: number): number {
+  return (Math.sin(x * 0.18) + Math.cos(z * 0.21)) * 0.12;
+}
+
+/**
+ * The ground surface the yard actually draws: terrain elevation + undulation, with level
+ * building pads under placed structures (lib/three/grounding.ts). Use this one function for
+ * the ground mesh AND for placing anything on it.
+ *
+ * @param terrain - Zones / elevation (property feet)
+ * @param widthFt - Property width
+ * @param depthFt - Property depth
+ * @param pads - Level pads (scene feet)
+ */
+export function sceneSurfaceFn(terrain: TerrainLayers | undefined, widthFt: number, depthFt: number, pads: GroundPad[] = []): SceneHeightFn {
+  const base = sceneHeightFn(terrain, widthFt, depthFt);
+  return withPads((x, z) => base(x, z) + yardUndulation(x, z), pads);
+}
+
+/** Ground mesh cells per side when drawing a sceneSurfaceFn (about 1 ft each, capped). */
+export function groundSegments(span: number): number {
+  return Math.min(220, Math.max(96, Math.round(span)));
+}
+
+/** Flat margin a building pad needs around a footprint so whole mesh cells lie on it. */
+export function padMarginFt(span: number): number {
+  return Math.max(1.5, (span / groundSegments(span)) * 1.5);
 }
 
 const GRASSY: ReadonlySet<TerrainKind> = new Set(['lawn', 'pasture', 'woods', 'wetland']);
@@ -200,7 +240,8 @@ export function buildScenery(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const { widthFt: W, depthFt: D, viewMode, preset, terrain } = opts;
   const p = TERRAIN_PRESETS[preset];
   const span = Math.max(W, D);
-  const h = sceneHeightFn(terrain, W, D);
+  const surface = opts.surface;
+  const h = surface ?? sceneHeightFn(terrain, W, D);
   const detailed = !!terrain && !!(terrain.elevationPoints?.length || terrain.elevationGrid || terrain.terrainZones?.some((z) => z.elevationFt));
 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -238,12 +279,13 @@ export function buildScenery(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   // The property itself (textured, gently undulating, plus any elevation).
   const tex = groundTexture(preset);
   tex.repeat.set(Math.max(2, Math.round(W / 12)), Math.max(2, Math.round(D / 12)));
-  const seg = detailed ? Math.min(160, Math.max(48, Math.round(span))) : 48;
+  // With a surface (building pads) use ~1 ft cells so a pad's flat top is drawn flat.
+  const seg = surface ? groundSegments(span) : detailed ? Math.min(160, Math.max(48, Math.round(span))) : 48;
   const geo = new THREE.PlaneGeometry(W, D, seg, seg);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i);
-    pos.setZ(i, (Math.sin(x * 0.18) + Math.cos(y * 0.21)) * 0.12 + h(x, -y));
+    pos.setZ(i, surface ? surface(x, -y) : yardUndulation(x, -y) + h(x, -y));
   }
   geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));

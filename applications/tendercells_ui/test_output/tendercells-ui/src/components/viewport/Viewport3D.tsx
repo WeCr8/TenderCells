@@ -10,7 +10,8 @@ import {
   type FarmBotPosition,
   type FarmBotPositionDetail,
 } from '../../lib/farmbot/farmbotCloud';
-import { buildScenery, sceneHeightFn, TERRAIN_PRESETS, type SceneHeightFn, type TerrainPreset } from './scenery';
+import { buildScenery, padMarginFt, sceneSurfaceFn, TERRAIN_PRESETS, type SceneHeightFn, type TerrainPreset } from './scenery';
+import { padUnder, trimToGrade, visibleBox, type GroundPad } from '../../lib/three/grounding';
 import { makeTextSprite } from './labels';
 import { animateYardFlags, buildYardFlags, disposeYardFlags } from './yardFlags';
 import { buildHydrologyLayer } from './hydrologyLayer';
@@ -40,6 +41,8 @@ import Menu from '@mui/material/Menu';
 import { useCoopModel } from '../../hooks/useCoopModel';
 import { LIGHT_COOP_TIER, afterFirstPaint, coopModelUrl, saveDataOn } from '../../lib/coop/showcaseModel';
 import { CURRENT_COOP_VERSION } from '../../lib/coop/coopVersions';
+import { pickTwinItem } from '../../lib/twin/twinPick';
+import { TWIN_LEVEL_LABEL, resolveTwinView, selectTwinItem, useTwinSelection } from '../../lib/twin/twinSelection';
 import CoopModelSelector from './CoopModelSelector';
 import { getPresetModel } from '../../models/presets/coopPresets';
 import { auth } from '../../lib/firebase/firebaseApp';
@@ -140,11 +143,15 @@ const usesShowcaseCoop = (item: EnrichedItem): boolean =>
  */
 const fitShowcaseCoop = (glb: THREE.Group, w: number, d: number, h: number): THREE.Group => {
   const clone = glb.clone();
-  const size = new THREE.Box3().setFromObject(clone).getSize(new THREE.Vector3());
+  // Visible parts only: the buried footings are hidden by trimToGrade() and must not
+  // count, or the coop is lifted by the footing depth (FIX 2026-12-29, lib/three/grounding.ts).
+  const size = visibleBox(clone).getSize(new THREE.Vector3());
   clone.scale.setScalar(Math.min(FT_PER_M, w / Math.max(size.x, 0.01), d / Math.max(size.z, 0.01), h / Math.max(size.y, 0.01)));
-  const box = new THREE.Box3().setFromObject(clone);
+  const box = visibleBox(clone);
   const c = box.getCenter(new THREE.Vector3());
   clone.position.set(-c.x, -box.min.y, -c.z);
+  clone.userData.groundPad = true; // level pad under its real footprint
+  clone.userData.gradeOffset = -box.min.y; // settleOnTerrain(): y = pad + this
   clone.traverse((m) => { if (m instanceof THREE.Mesh) { m.castShadow = true; m.receiveShadow = true; } });
   clone.name = 'showcase-coop';
   return clone;
@@ -954,14 +961,18 @@ const createYardItem = (
   item: EnrichedItem,
   layout: PropertyLayoutState,
   activeProduct: string | undefined,
-  loadedGlb: THREE.Group | undefined
+  loadedGlb: THREE.Group | undefined,
+  selectedItemId?: string | null
 ): THREE.Group => {
   const group = new THREE.Group();
   const color = new THREE.Color(ITEM_COLORS[item.type] || '#A5B1A9');
-  const selected =
-    item.type === activeProduct ||
-    (activeProduct === 'predator-monitor' && item.type === 'watchtower') ||
-    (activeProduct === 'rail-system-modules' && item.type === 'rail-module');
+  // The shared selection (lib/twin/twinSelection.ts) highlights one item; with none, every
+  // item of the featured product type is highlighted as before.
+  const selected = selectedItemId != null
+    ? item.id === selectedItemId
+    : item.type === activeProduct ||
+      (activeProduct === 'predator-monitor' && item.type === 'watchtower') ||
+      (activeProduct === 'rail-system-modules' && item.type === 'rail-module');
   const { x, z } = propertyToScenePosition(item, layout);
 
   const material = new THREE.MeshStandardMaterial({
@@ -974,7 +985,7 @@ const createYardItem = (
 
   if (loadedGlb) {
     const clone = loadedGlb.clone();
-    const box = new THREE.Box3().setFromObject(clone);
+    const box = visibleBox(clone); // visible parts only (see fitShowcaseCoop)
     const size = box.getSize(new THREE.Vector3());
     // The showcase coop is a real-size model in metres (house + run, ~4 x 8 ft): show it at
     // true size, letting the run spill past the 4 x 4 ft house marker into its mulch zone
@@ -987,8 +998,10 @@ const createYardItem = (
         2.5 / Math.max(size.y, 0.01)
       );
     clone.scale.setScalar(scale);
-    const min = new THREE.Box3().setFromObject(clone).min;
-    clone.position.set(x, -min.y, z);
+    clone.position.set(x, 0, z);
+    const min = visibleBox(clone).min;
+    clone.position.y = -min.y; // grade (lowest visible part) at the group's y = 0
+    group.userData.groundPad = true; // settleOnTerrain() levels a pad under its real footprint
     clone.traverse((child) => {
       if (child instanceof THREE.Mesh) { child.castShadow = true; child.receiveShadow = true; }
     });
@@ -1164,6 +1177,20 @@ const createYardItem = (
     group.add(label);
   }
 
+  if (selected && selectedItemId != null) {
+    // Gold ring on the ground around the selected item (also for GLB models, which have no emissive tint).
+    const r = Math.max(item.width, item.depth) * 0.75 + 0.6;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(r, r + 0.35, 48),
+      new THREE.MeshBasicMaterial({ color: 0xffc94d, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.12, z);
+    ring.name = 'selection-ring';
+    ring.userData.ignoreBounds = true;
+    group.add(ring);
+  }
+
   group.name = item.product?.device_id || item.product?.id || item.id;
   group.userData.sceneCenter = { x, z }; // settleOnTerrain() lifts the item onto the ground
   group.userData.footprint = { w: item.width, d: item.depth }; // settleOnTerrain() sits wide items on the highest ground under them
@@ -1175,7 +1202,8 @@ const createYardItems = (
   items: EnrichedItem[],
   layout: PropertyLayoutState,
   activeProduct: string | undefined,
-  glbCache: Map<string, THREE.Group>
+  glbCache: Map<string, THREE.Group>,
+  selectedItemId?: string | null
 ): THREE.Group => {
   const group = new THREE.Group();
   items.forEach((item) => {
@@ -1186,7 +1214,7 @@ const createYardItems = (
       (item.product?.id ? glbCache.get(item.product.id) : undefined) ||
       // FIX(2026-11-24): coops without their own model showed as a box + cone roof.
       (usesShowcaseCoop(item) ? glbCache.get(SHOWCASE_COOP_KEY) : undefined);
-    group.add(createYardItem(item, layout, activeProduct, loadedGlb));
+    group.add(createYardItem(item, layout, activeProduct, loadedGlb, selectedItemId));
   });
   return group;
 };
@@ -1229,12 +1257,38 @@ const footprintGround = (h: SceneHeightFn, cx: number, cz: number, fp?: { w: num
 
 const settleOnTerrain = (root: THREE.Object3D, h: SceneHeightFn): THREE.Object3D => {
   const settle = (o: THREE.Object3D) => {
+    // A structure on a level pad (GLB coop, see collectPads) sits exactly on the pad.
+    if (typeof o.userData.padY === 'number') { o.position.y = o.userData.padY + ((o.userData.gradeOffset as number | undefined) ?? 0); return; }
     const c = o.userData.sceneCenter as { x: number; z: number } | undefined;
     if (c) o.position.y = footprintGround(h, c.x, c.z, (o.userData.footprint as { w: number; d: number } | undefined));
   };
   settle(root);
   root.children.forEach(settle);
   return root;
+};
+
+/**
+ * Level building pads under every structure marked userData.groundPad (built at y = 0),
+ * found among `roots` and their direct children. Each gets userData.padY for settleOnTerrain().
+ *
+ * @param roots - Objects about to be added to the scene
+ * @param natural - Natural ground (no pads)
+ * @param marginFt - Flat margin around each footprint
+ */
+const collectPads = (roots: THREE.Object3D[], natural: SceneHeightFn, marginFt: number): GroundPad[] => {
+  const pads: GroundPad[] = [];
+  const visit = (o: THREE.Object3D) => {
+    if (!o.userData.groundPad) return;
+    const y0 = o.position.y;
+    o.position.y = 0;
+    const pad = padUnder(o, natural, marginFt);
+    o.position.y = y0;
+    if (!pad) return;
+    pads.push(pad);
+    o.userData.padY = pad.y;
+  };
+  roots.forEach((r) => { visit(r); r.children.forEach(visit); });
+  return pads;
 };
 
 const createSimulationOverlay = (layout: PropertyLayoutState, h: SceneHeightFn = () => 0): THREE.Group => {
@@ -1273,7 +1327,7 @@ const getCameraPosition = (preset: CameraPreset, mode: ViewMode, sceneSpan: numb
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Viewport3D({
-  product = 'chicken-tender',
+  product: productProp,
   title,
   initialWorkspaceMode = 'property',
   height,
@@ -1286,7 +1340,7 @@ export default function Viewport3D({
 }: Viewport3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglOk, setWebglOk] = useState(true);
-  const [camsOn, setCamsOn] = useState(towerCameras ?? product === 'predator-monitor');
+  const [camsOn, setCamsOn] = useState(towerCameras ?? productProp === 'predator-monitor');
   // Camera views: every mount on the placed products (inside / outside, robots, towers).
   const [availableCams, setAvailableCams] = useState<CamView[]>([]);
   const [pickedCams, setPickedCams] = useState<string[] | null>(null); // null = default
@@ -1311,6 +1365,8 @@ export default function Viewport3D({
 
   const { products } = useProducts();
   const glbCacheRef = useRef<Map<string, THREE.Group>>(new Map());
+  // The ground surface of the current scene (terrain + undulation + building pads).
+  const groundFnRef = useRef<SceneHeightFn>(() => 0);
   const [glbCacheVersion, setGlbCacheVersion] = useState(0);
   // FIX(2026-09-27): model load failures were only console.warn'd, so a broken robot
   // import silently showed the built-in shape. Track them (and skip retrying) and
@@ -1454,6 +1510,19 @@ export default function Viewport3D({
     return enriched;
   }, [layout, products]);
 
+  // FIX(2026-12-29): one shared selection (lib/twin/twinSelection.ts) drives the featured
+  // product, the highlighted + framed item and the model level, so a pick on the property map
+  // (or anywhere else) shows here, and a pick here shows on the map and in the info panels.
+  const selection = useTwinSelection();
+  const twinView = useMemo(
+    () => resolveTwinView({ items: enrichedItems, selection, productProp, focusItemId }),
+    [enrichedItems, selection, productProp, focusItemId],
+  );
+  const product = twinView.product;
+  const activeItem = twinView.activeItem;
+  const selectedItemId = activeItem?.id ?? null;
+  const focusActive = twinView.focus;
+
   // Load custom GLBs from product metadata
   useEffect(() => {
     const loader = createGltfLoader();
@@ -1499,6 +1568,8 @@ export default function Viewport3D({
         .then((gltf) => {
           if (cancelled) return;
           gltf.scene.userData.realSizeMetres = true;
+          // Yard view: hide buried footings / apron, end posts at grade (lib/three/grounding.ts).
+          trimToGrade(gltf.scene);
           glbCacheRef.current.set(SHOWCASE_COOP_KEY, gltf.scene);
           setGlbCacheVersion((v) => v + 1);
         })
@@ -1547,18 +1618,6 @@ export default function Viewport3D({
     };
   }, []);
 
-  // Resolve the active product item for camera focus
-  const activeItem = useMemo(() => {
-    const itemType =
-      product === 'predator-monitor' ? 'watchtower' :
-      product === 'rail-system-modules' ? 'rail-module' :
-      product;
-    if (focusItemId) {
-      const focused = enrichedItems.find((item) => item.id === focusItemId);
-      if (focused) return focused;
-    }
-    return enrichedItems.find((item) => item.type === itemType && item.kind === 'hardware');
-  }, [enrichedItems, product, focusItemId]);
 
   // Station flags (eggs ready, weeds to review, roost headcount). Drawn into their own
   // group so a poll update swaps just the flags, not the whole scene.
@@ -1573,8 +1632,7 @@ export default function Viewport3D({
     holder.children.slice().forEach((c) => { holder.remove(c); disposeYardFlags(c); });
     // Item positions are only drawn in the Products / Simulation views.
     if (workspaceMode === 'property' || !showYardFlags) return;
-    holder.add(buildYardFlags(yardFlags, enrichedItems, layout,
-      sceneHeightFn(layout.property, layout.property.widthFt, layout.property.depthFt)));
+    holder.add(buildYardFlags(yardFlags, enrichedItems, layout, groundFnRef.current));
   }, [yardFlags, enrichedItems, layout, workspaceMode, showYardFlags, sceneVersion]);
 
   // Standing water + erosion from the watershed model, swapped without a scene rebuild.
@@ -1599,7 +1657,7 @@ export default function Viewport3D({
     if (import.meta.env.DEV) (window as unknown as { __tcScene?: THREE.Scene }).__tcScene = scene;
 
     // A page focused on one item (e.g. Weed Patrol's bed) frames that item, not the whole yard.
-    const cameraSpan = focusItemId && activeItem && workspaceMode !== 'property'
+    const cameraSpan = focusActive && activeItem && workspaceMode !== 'property'
       ? Math.max(activeItem.width, activeItem.depth) * 1.1 + 4
       : Math.max(layout.property.widthFt, layout.property.depthFt) * 0.58;
     const camera =
@@ -1608,10 +1666,10 @@ export default function Viewport3D({
         : new THREE.PerspectiveCamera(55, aspect, 0.1, Math.max(1000, Math.max(layout.property.widthFt, layout.property.depthFt) * 8));
 
     // Camera target: focused on active product when in products/simulation mode
-    const focusX = activeItem && workspaceMode !== 'property' && !overview
+    const focusX = activeItem && workspaceMode !== 'property' && (!overview || focusActive)
       ? activeItem.x + activeItem.width / 2 - layout.property.widthFt / 2
       : 0;
-    const focusZ = activeItem && workspaceMode !== 'property' && !overview
+    const focusZ = activeItem && workspaceMode !== 'property' && (!overview || focusActive)
       ? activeItem.y + activeItem.depth / 2 - layout.property.depthFt / 2
       : 0;
 
@@ -1678,46 +1736,49 @@ export default function Viewport3D({
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
 
-    // Sky, light, terrain preset, surrounding field, tree line (see scenery.ts).
-    buildScenery(scene, renderer, {
-      widthFt: layout.property.widthFt,
-      depthFt: layout.property.depthFt,
-      viewMode,
-      preset: layout.property.terrain ?? 'lawn',
-      cameraFar: camera.far,
-      terrain: layout.property,
-    });
-    const groundH = sceneHeightFn(layout.property, layout.property.widthFt, layout.property.depthFt);
+    const W = layout.property.widthFt, D = layout.property.depthFt;
+    // Natural ground (terrain + the mesh's undulation). Structures get level pads on it below.
+    const naturalH = sceneSurfaceFn(layout.property, W, D);
     scene.add(createPropertyGrid(layout));
 
     const glbCache = glbCacheRef.current;
     yardGroupByItemIdRef.current.clear();
 
+    // Build the placed things first (at y = 0), so their real footprints can level the ground.
+    const placed: THREE.Object3D[] = [];
+    let yardItemsGroup: THREE.Group | null = null;
     if (workspaceMode === 'property') {
       // Obstacles only + featured product model centered
       const obstacleItems = enrichedItems.filter((i) => i.kind === 'obstacle') as EnrichedItem[];
-      scene.add(settleOnTerrain(createYardItems(obstacleItems, layout, product, glbCache), groundH));
+      placed.push(createYardItems(obstacleItems, layout, product, glbCache, selectedItemId));
 
       if (product === 'chicken-tender') {
         if (loadedScene) {
           loadedScene.traverse((c) => { if (c instanceof THREE.Mesh) { c.castShadow = true; c.receiveShadow = true; } });
-          loadedScene.position.y = footprintGround(groundH, 0, 0, { w: model.dimensions.width, d: model.dimensions.depth });
-          scene.add(loadedScene);
+          loadedScene.position.y = 0;
+          loadedScene.userData.gradeOffset = -visibleBox(loadedScene).min.y;
+          loadedScene.userData.groundPad = true;
+          loadedScene.userData.itemId = activeItem?.id;
+          placed.push(loadedScene);
         } else {
           // The showcase coop (once loaded) instead of the drawn placeholder.
           const showcase = glbCache.get(SHOWCASE_COOP_KEY);
           const coop = showcase
             ? fitShowcaseCoop(showcase, model.dimensions.width, model.dimensions.depth, model.dimensions.height)
             : createPlaceholderCoop(model);
-          coop.position.y += footprintGround(groundH, 0, 0, { w: model.dimensions.width, d: model.dimensions.depth });
-          scene.add(coop);
+          if (!showcase) {
+            coop.userData.sceneCenter = { x: 0, z: 0 };
+            coop.userData.footprint = { w: model.dimensions.width, d: model.dimensions.depth };
+          }
+          coop.userData.itemId = activeItem?.id;
+          placed.push(coop);
         }
       } else {
         // Featured product placeholder centered at origin
         const size = DEFAULT_SIZE_BY_TYPE[product] || { width: 4, depth: 4 };
         const featuredItem: EnrichedItem = {
-          id: `featured-${product}`,
-          name: product,
+          id: activeItem?.id ?? `featured-${product}`,
+          name: activeItem?.name ?? product,
           type: (product === 'predator-monitor' ? 'watchtower' : product) as PropertyItem['type'],
           kind: 'hardware',
           x: layout.property.widthFt / 2 - size.width / 2,
@@ -1727,12 +1788,45 @@ export default function Viewport3D({
           product: activeItem?.product,
         };
         const featuredGlb = activeItem?.product?.id ? glbCache.get(activeItem.product.id) : undefined;
-        scene.add(settleOnTerrain(createYardItem(featuredItem, layout, product, featuredGlb), groundH));
+        placed.push(createYardItem(featuredItem, layout, product, featuredGlb, featuredItem.id));
       }
     } else {
       // Products / simulation: all items with product-specific geometry
-      const yardItemsGroup = createYardItems(enrichedItems, layout, product, glbCache);
-      scene.add(settleOnTerrain(yardItemsGroup, groundH));
+      yardItemsGroup = createYardItems(enrichedItems, layout, product, glbCache, selectedItemId);
+      placed.push(yardItemsGroup);
+    }
+
+    // FIX(2026-12-29): one ground surface for the mesh AND for placement, with level pads
+    // under structures so every post, skid and fence post meets the ground.
+    const pads = collectPads(placed, naturalH, padMarginFt(Math.max(W, D)));
+    const groundH = sceneSurfaceFn(layout.property, W, D, pads);
+    groundFnRef.current = groundH;
+    // Sky, light, terrain preset, surrounding field, tree line (see scenery.ts).
+    buildScenery(scene, renderer, {
+      widthFt: W,
+      depthFt: D,
+      viewMode,
+      preset: layout.property.terrain ?? 'lawn',
+      cameraFar: camera.far,
+      terrain: layout.property,
+      surface: groundH,
+    });
+    placed.forEach((o) => scene.add(settleOnTerrain(o, groundH)));
+    if (import.meta.env.DEV) {
+      const w = window as unknown as { __tcGround?: SceneHeightFn; __tcItemScreen?: (id: string) => { x: number; y: number } | null };
+      w.__tcGround = groundH;
+      // Browser tests: where an item sits on screen (centre of its visible box), page pixels.
+      w.__tcItemScreen = (id: string) => {
+        let target: THREE.Object3D | null = null;
+        scene.traverse((o) => { if (!target && o.userData.itemId === id) target = o; });
+        if (!target) return null;
+        const c = visibleBox(target).getCenter(new THREE.Vector3()).project(camera);
+        const r = renderer.domElement.getBoundingClientRect();
+        return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
+      };
+    }
+
+    if (yardItemsGroup) {
       // Index by userData.itemId (see createYardItem) so the patrol animation below
       // can move each roaming-roost's actual body mesh, not a separate marker.
       yardItemsGroup.children.forEach((child) => {
@@ -1967,7 +2061,24 @@ export default function Viewport3D({
     resizeObserver?.observe(container);
     window.addEventListener('resize', handleResize);
 
+    // Tap an item in the twin to select it everywhere (lib/twin/twinSelection.ts). A drag
+    // (orbit / pan) is not a tap.
+    let down: { x: number; y: number } | null = null;
+    const onPointerDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { down = null; return; }
+      down = null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const id = pickTwinItem(camera, scene, ((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      if (id && !id.startsWith('featured-')) selectTwinItem(id, 'twin');
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
     return () => {
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animationId);
@@ -1984,7 +2095,7 @@ export default function Viewport3D({
     };
   }, [
     loadedScene, model, viewMode, cameraPreset, controlMode,
-    workspaceMode, layout, product, enrichedItems, glbCacheVersion, activeItem, showYardFlags, focusItemId, autopilotActive, overview,
+    workspaceMode, layout, product, enrichedItems, glbCacheVersion, activeItem, selectedItemId, showYardFlags, focusItemId, autopilotActive, overview, focusActive,
   ]);
 
   useEffect(() => {
@@ -2058,6 +2169,23 @@ export default function Viewport3D({
           <Box component="span" sx={{ color: '#C8B882', fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
             LIVE 3D · WebGL
           </Box>
+        </Box>
+      )}
+
+      {/* The shared selection (map / twin / lists): what it is and which model level shows it. */}
+      {activeItem && twinView.level && (
+        <Box data-testid="twin-selected-info" data-item-id={activeItem.id} data-product={product} data-level={twinView.level}
+          sx={{
+            position: 'absolute', right: 12, bottom: 60, zIndex: 9, maxWidth: 'min(280px, calc(100% - 24px))',
+            bgcolor: 'rgba(13,43,30,0.92)', border: '1px solid #FFC94D', borderRadius: 1, px: 1.25, py: 0.75, color: '#F0EDE4',
+          }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 800, lineHeight: 1.3 }} noWrap>
+            {activeItem.name}{activeItem.deviceId || activeItem.product?.device_id ? ` · ${activeItem.deviceId || activeItem.product?.device_id}` : ''}
+          </Typography>
+          <Typography sx={{ fontSize: 11, color: '#C8B882', textTransform: 'capitalize' }} noWrap>
+            {activeItem.type.replace(/-/g, ' ')} · {TWIN_LEVEL_LABEL[twinView.level]}
+            {twinView.level === 'coop-model' ? ` · ${model.name ?? model.size}` : ''}
+          </Typography>
         </Box>
       )}
 

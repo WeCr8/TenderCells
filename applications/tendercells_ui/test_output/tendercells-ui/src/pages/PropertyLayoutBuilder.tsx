@@ -64,6 +64,7 @@ import {
   type PropertyItemKind,
 } from '../components/property/propertyLayoutStore';
 import Viewport3D from '../components/viewport/Viewport3D';
+import { getTwinSelection, selectTwinItem, useTwinSelection, type SelectionSource } from '../lib/twin/twinSelection';
 import { setPatrolSimActive } from '../lib/yard/patrolSim';
 import { TerrainEditorPanel, TerrainSvgLayer } from '../components/property/TerrainLayer';
 import WatchTowerSvgLayer from '../components/property/WatchTowerLayer';
@@ -187,7 +188,16 @@ export default function PropertyLayoutBuilder() {
   const initial = useMemo(loadPropertyLayout, []);
   const [property, setProperty] = useState<PropertyConfig>(initial.property);
   const [items, setItems] = useState<PropertyItem[]>(initial.items);
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(initial.items[0]?.id || null);
+  // FIX(2026-12-29): the selection is shared with the 3D twin and the info panels
+  // (lib/twin/twinSelection.ts): a tap on the map selects, highlights and frames the item in
+  // the twin and sets its model level; a tap in the twin selects it here.
+  const twinSelection = useTwinSelection();
+  const selectedItemId = twinSelection.itemId;
+  const setSelectedItemId = useCallback((id: string | null, source: SelectionSource = 'map') => selectTwinItem(id, source), []);
+  useEffect(() => {
+    // Default to the first item without counting it as a user pick (no camera jump).
+    if (!getTwinSelection().itemId && initial.items[0]) selectTwinItem(initial.items[0].id, 'init');
+  }, [initial.items]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<PropertyItem | null>(null);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('edit');
@@ -1090,6 +1100,8 @@ export default function PropertyLayoutBuilder() {
                 {renderItems.map((item) => (
                   <g
                     key={item.id}
+                    data-testid={`map-item-${item.id}`}
+                    data-selected={selectedItemId === item.id ? 'true' : 'false'}
                     className={layoutMode === 'edit' ? (draggingItemId === item.id ? 'plb-item-grabbing' : 'plb-item-grab') : 'plb-item-pointer'}
                     onPointerDown={(event) => {
                       event.preventDefault();
@@ -1398,7 +1410,7 @@ export default function PropertyLayoutBuilder() {
                       cursor: 'pointer', transition: 'all 0.15s',
                       '&:hover': { bgcolor: alpha('#4A7C59', 0.08), borderColor: '#2A5C3B' },
                     }}
-                    onClick={() => setSelectedItemId(item.id)}
+                    onClick={() => setSelectedItemId(item.id, 'list')}
                   >
                     <Stack direction="row" spacing={1} alignItems="center">
                       <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: ITEM_COLORS[item.type] || '#A5B1A9', flexShrink: 0 }} />

@@ -202,6 +202,9 @@ export default function CoopDemoPage() {
   const [pose, setPose] = useState<Record<string, number>>(() => restPose(getCoopVersion(versionFromParam(params.get('ver')))));
   const [partTargets, setPartTargets] = useState<Record<string, number>>(() => restPose(getCoopVersion(versionFromParam(params.get('ver')))));
   const [routine, setRoutine] = useState<{ id: string; step: number } | null>(null);
+  // Arm option (rev B models the SO-101 on the gantry; 'none' hides it) and the simulated interlock sensors.
+  const [armId, setArmId] = useState<string>(() => getCoopVersion(versionFromParam(params.get('ver'))).arms?.[0]?.id ?? 'none');
+  const [sensors, setSensors] = useState<Record<string, number>>({ nest_occupied: 0, nest_beam_broken: 0, hens_inside: 0 });
   const [target, setTarget] = useState(initialDoor);
   const [travel, setTravel] = useState(initialDoor);
   const [estop, setEstop] = useState(false);
@@ -425,7 +428,17 @@ export default function CoopDemoPage() {
     setRoutine(null);
     setPartTargets((t) => ({ ...t, [part.id]: clampValue(part.motion, value) }));
   }, []);
-  const broken = brokenInterlocks(version, partTargets);
+  const hasArm = (version.arms?.length ?? 0) > 0 && armId !== 'none';
+  const isArmPart = (p: CoopMovingPart) => p.id.startsWith('arm_');
+  const broken = brokenInterlocks(version, { ...partTargets, ...sensors });
+  // Show or hide the arm meshes for the chosen arm option.
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder) return;
+    holder.traverse((o) => {
+      if (o.name.startsWith('so101:') || o.name.startsWith('arm_mount')) o.visible = !(version.arms?.length) || armId !== 'none';
+    });
+  }, [armId, version, loadedTier, loading]);
 
   // Load (or reuse) the selected tier.
   useEffect(() => {
@@ -587,7 +600,7 @@ export default function CoopDemoPage() {
                   exclusive
                   size="small"
                   value={versionId}
-                  onChange={(_, v: CoopVersionId | null) => v && setVersionId(v)}
+                  onChange={(_, v: CoopVersionId | null) => { if (v) { setVersionId(v); setArmId(COOP_VERSIONS[v].arms?.[0]?.id ?? 'none'); } }}
                   aria-label="Coop version"
                   sx={{ '& .MuiToggleButton-root': { color: C.goldMuted, borderColor: `${C.accent}88` }, '& .Mui-selected': { color: `${C.white} !important`, bgcolor: `${C.accent} !important` } }}
                 >
@@ -701,7 +714,47 @@ export default function CoopDemoPage() {
                   <Typography sx={{ color: C.gold, fontWeight: 700 }}>Moving parts</Typography>
                   <Chip size="small" label="Simulated" variant="outlined" sx={{ color: C.goldMuted, borderColor: C.goldMuted }} />
                 </Stack>
-                {version.moving.filter((p) => p.id !== 'door').map((part) => (
+                {(version.arms?.length ?? 0) > 0 && (
+                  <Box sx={{ mb: 1.5 }} data-testid="coop-arm-options">
+                    <Typography sx={{ color: C.white, fontSize: 13, mb: 0.5 }}>Robot arm</Typography>
+                    <Stack direction="row" flexWrap="wrap" gap={0.75}>
+                      {version.arms!.map((a) => (
+                        <Chip
+                          key={a.id}
+                          size="small"
+                          label={a.modeled ? a.label : `${a.label} (not modeled)`}
+                          disabled={!a.modeled}
+                          onClick={() => { setRoutine(null); setArmId(a.id); }}
+                          variant={armId === a.id ? 'filled' : 'outlined'}
+                          data-testid={`arm-option-${a.id}`}
+                          sx={{ color: armId === a.id ? C.white : C.accent, bgcolor: armId === a.id ? C.accent : undefined, borderColor: C.accent }}
+                        />
+                      ))}
+                    </Stack>
+                    <Typography sx={{ color: C.goldMuted, fontSize: 11, mt: 0.5 }}>
+                      {version.arms!.find((a) => a.id === armId)?.reach}
+                    </Typography>
+                  </Box>
+                )}
+                {(version.sensors?.length ?? 0) > 0 && (
+                  <Box sx={{ mb: 1.5 }} data-testid="coop-sensors">
+                    <Typography sx={{ color: C.white, fontSize: 13, mb: 0.5 }}>Safety sensors (simulated)</Typography>
+                    <Stack direction="row" flexWrap="wrap" gap={0.75}>
+                      {[['nest_occupied', 'Hen in a nest'], ['nest_beam_broken', 'Hen at the nest entrance'], ['hens_inside', 'Hens inside the coop']].map(([id, label]) => (
+                        <Chip
+                          key={id}
+                          size="small"
+                          label={label}
+                          onClick={() => setSensors((s0) => ({ ...s0, [id]: s0[id] ? 0 : 1 }))}
+                          variant={sensors[id] ? 'filled' : 'outlined'}
+                          data-testid={`sensor-${id}`}
+                          sx={{ color: sensors[id] ? C.white : C.goldMuted, bgcolor: sensors[id] ? '#b3541e' : undefined, borderColor: C.goldMuted }}
+                        />
+                      ))}
+                    </Stack>
+                  </Box>
+                )}
+                {version.moving.filter((p) => p.id !== 'door' && (hasArm || !isArmPart(p))).map((part) => (
                   <Box key={part.id} sx={{ mb: 1 }}>
                     <Stack direction="row" justifyContent="space-between">
                       <Typography sx={{ color: C.white, fontSize: 13 }}>{part.label}</Typography>
@@ -734,7 +787,7 @@ export default function CoopDemoPage() {
                   <Box sx={{ mt: 1.5 }}>
                     <Typography sx={{ color: C.gold, fontWeight: 700, mb: 1 }}>Robot routines</Typography>
                     <Stack spacing={1}>
-                      {version.routines.map((r) => (
+                      {version.routines.filter((r) => hasArm || r.id !== 'egg_pick').map((r) => (
                         <Button
                           key={r.id}
                           variant={routine?.id === r.id ? 'contained' : 'outlined'}

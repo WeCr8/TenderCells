@@ -436,7 +436,7 @@ export default function CoopDemoPage() {
     const holder = holderRef.current;
     if (!holder) return;
     holder.traverse((o) => {
-      if (o.name.startsWith('so101:') || o.name.startsWith('arm_mount')) o.visible = !(version.arms?.length) || armId !== 'none';
+      if (o.name.startsWith('so101_') || o.name.startsWith('arm_mount')) o.visible = !(version.arms?.length) || armId !== 'none';
     });
   }, [armId, version, loadedTier, loading]);
 

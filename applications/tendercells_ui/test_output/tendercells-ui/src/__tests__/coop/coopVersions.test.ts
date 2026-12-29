@@ -82,13 +82,13 @@ describe('coop versions', () => {
   });
   it('rides the SO-101 on the gantry: its gripper chain is Y, X, Z and all six arm joints', () => {
     const v = getCoopVersion('CT_COOP_A-revB');
-    expect(chainForNode(v, 'so101:gripper_link').map((c) => c.id)).toEqual(['gantry_y', 'gantry_x', 'gantry_z', 'arm_shoulder_pan', 'arm_shoulder_lift', 'arm_elbow_flex', 'arm_wrist_flex', 'arm_wrist_roll']);
-    expect(chainForNode(v, 'so101:base_link').map((c) => c.id)).toEqual(['gantry_y', 'gantry_x', 'gantry_z']);
+    expect(chainForNode(v, 'so101_gripper_link').map((c) => c.id)).toEqual(['gantry_y', 'gantry_x', 'gantry_z', 'arm_shoulder_pan', 'arm_shoulder_lift', 'arm_elbow_flex', 'arm_wrist_flex', 'arm_wrist_roll']);
+    expect(chainForNode(v, 'so101_base_link').map((c) => c.id)).toEqual(['gantry_y', 'gantry_x', 'gantry_z']);
     expect(chainForNode(v, 'arm_mount|revB|alu').map((c) => c.id)).toEqual(['gantry_y', 'gantry_x', 'gantry_z']);
   });
   it('reaches the nest 1 egg where the 3D design put it', () => {
     const v = getCoopVersion('CT_COOP_A-revB');
-    const chain = chainForNode(v, 'so101:gripper_link').map((p) => ({ id: p.id, motion: p.motion }));
+    const chain = chainForNode(v, 'so101_gripper_link').map((p) => ({ id: p.id, motion: p.motion }));
     const pose = { ...restPose(v), gantry_y: 125, gantry_x: 0, gantry_z: -300, arm_shoulder_pan: 0, arm_shoulder_lift: -16, arm_elbow_flex: 50, arm_wrist_flex: -71 };
     const tip = applyToPoint(chainTransform(chain, pose), [1105.15, 3083.08, 1173.28]); // gripper tip at the GLB rest pose
     expect(Math.abs(tip[0] - 1379.9)).toBeLessThan(2);

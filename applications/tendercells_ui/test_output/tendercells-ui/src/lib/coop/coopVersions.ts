@@ -157,8 +157,9 @@ const eggFlap: CoopMovingPart = {
   switches: [],
   ends: { min: 'Open', max: 'Closed' },
 };
-// SO-101 link nodes in the rev B GLB (each link keeps its URDF frame as the node transform)
-const ARM_LINKS = ['base_link', 'shoulder_link', 'upper_arm_link', 'lower_arm_link', 'wrist_link', 'gripper_link', 'moving_jaw_so101_v1_link'].map((l) => `so101:${l}`);
+// SO-101 link nodes in the rev B GLB (each link keeps its URDF frame as the node transform). No ':' in node
+// names: three.js's GLTFLoader strips it, so rev A's "so101:..." nodes could never be matched.
+const ARM_LINKS = ['base_link', 'shoulder_link', 'upper_arm_link', 'lower_arm_link', 'wrist_link', 'gripper_link', 'moving_jaw_so101_v1_link'].map((l) => `so101_${l}`);
 const ARM_ON_GANTRY = ['arm_mount', ...ARM_LINKS];
 
 const gantryY = (range: [number, number], extra: string[] = []): CoopMovingPart => ({
@@ -231,7 +232,7 @@ const revA: CoopVersion = {
 const revB: CoopVersion = {
   id: 'CT_COOP_A-revB', model: 'CT_COOP_A', revision: 'B', label: 'CT_COOP_A rev B (Dec 2026)', released: '2026-12-29',
   glb: { plus: 'CT_COOP_A_showcase_revB.glb', default: 'CT_COOP_A_showcase_revB.glb' },
-  exportId: '2026-12-29c',
+  exportId: '2026-12-29d',
   summary: 'Open shavings bin level with the door and nests, fold-up roost, nest box lid, SO-101 arm on the gantry beside the tiller, safe nest entrance, rodent mesh and chain link, corrugated roofs.',
   moving: [
     popDoor, gate, leftDoor, rearDoor, eggDoor, eggFlap,

@@ -38,7 +38,8 @@ import TextField from '@mui/material/TextField';
 import MenuItem from '@mui/material/MenuItem';
 import Menu from '@mui/material/Menu';
 import { useCoopModel } from '../../hooks/useCoopModel';
-import { LIGHT_COOP_TIER, afterFirstPaint, saveDataOn, showcaseCoopUrl } from '../../lib/coop/showcaseModel';
+import { LIGHT_COOP_TIER, afterFirstPaint, coopModelUrl, saveDataOn } from '../../lib/coop/showcaseModel';
+import { CURRENT_COOP_VERSION } from '../../lib/coop/coopVersions';
 import CoopModelSelector from './CoopModelSelector';
 import { getPresetModel } from '../../models/presets/coopPresets';
 import { auth } from '../../lib/firebase/firebaseApp';
@@ -1493,7 +1494,8 @@ export default function Viewport3D({
     let cancelled = false;
     const cancelIdle = afterFirstPaint(() => {
       createGltfLoader()
-        .loadAsync(showcaseCoopUrl(LIGHT_COOP_TIER))
+        // 2026-12-29: the yard shows the current coop version (coopVersions.ts)
+        .loadAsync(coopModelUrl(CURRENT_COOP_VERSION, LIGHT_COOP_TIER))
         .then((gltf) => {
           if (cancelled) return;
           gltf.scene.userData.realSizeMetres = true;

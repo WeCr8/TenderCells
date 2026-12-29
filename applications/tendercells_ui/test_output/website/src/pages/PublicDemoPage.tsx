@@ -19,6 +19,10 @@ const demoSections = [
     title: "What to look for",
     body: "Chicken Tender, WatchTower AI, Roaming Roost, door and latch controls, ChickenEye egg workflows, records, routines, and builder education paths.",
   },
+  {
+    title: "Chicken Tender coop in 3D",
+    body: "The Coop 3D Demo shows the CT_COOP_A coop in four tiers (Base, Starter, Plus, Pro): the DoorCell slide door with a simulated E-STOP, the ceiling gantry with the SO-101 arm, nest boxes, the fenced run and its gate, and a years-of-flock simulator. No signup, and it never talks to real hardware.",
+  },
 ];
 
 export default function PublicDemoPage() {
@@ -64,6 +68,7 @@ export default function PublicDemoPage() {
 
       <div className="cta-bar">
         <a href={TENDERCELLS_DEMO_URL} className="btn-primary">Open Live Demo</a>
+        <a href="/app/demo/coop" className="btn-outline">Coop 3D Demo</a>
         <a href="/llm-demo-test" className="btn-outline">LLM Test Protocol</a>
         <a href="/app/demo-manifest.json" className="btn-outline">Demo Manifest</a>
         <a href="/tender-cells-overview" className="btn-outline">Read Overview</a>

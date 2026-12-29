@@ -1,6 +1,10 @@
 // CoopDemoPage.tsx - /demo/coop: Chicken Tender coop (CT_COOP_A) in 3D with the
 // DoorCell V1.4 rack-and-pinion slide door, tier switch and a simulated E-STOP.
 //
+// 2026-12-29: versioned coops (lib/coop/coopVersions.ts). ?ver=revA|revB picks the version (default:
+// the current one, rev B). Every moving part that the version lists gets a slider, interlocks show as
+// warnings, and the robot routines play their waypoints. The door keeps its own DoorCell controls.
+//
 // Models: public/models/chicken-tender/CT_COOP_A_showcase_{base,starter,plus,pro}.glb
 // (exported from cad/chicken-tender-coop, door closed at t=0). Parts are in mm under
 // a root node with scale 0.001 (so the scene is in metres) and a -90° X rotation.
@@ -25,7 +29,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Alert, Box, Button, Chip, LinearProgress, Paper, Slider, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { createGltfLoader, describeModelLoadError } from '../lib/three/gltfLoader';
-import { COOP_TIERS, FULL_COOP_TIER, LIGHT_COOP_TIER, prefersLightCoop, showcaseCoopUrl, type CoopTier } from '../lib/coop/showcaseModel';
+import { COOP_TIERS, FULL_COOP_TIER, LIGHT_COOP_TIER, coopModelUrl, prefersLightCoop, type CoopTier } from '../lib/coop/showcaseModel';
+import { COOP_VERSIONS, COOP_VERSION_IDS, CURRENT_COOP_VERSION, brokenInterlocks, chainForNode, getCoopVersion, restPose, type CoopMovingPart, type CoopVersion, type CoopVersionId } from '../lib/coop/coopVersions';
+import { chainTransform, clampValue, stepToward } from '../lib/coop/coopKinematics';
 import CoopYearsPanel, { type LocationId } from '../components/demo/CoopYearsPanel';
 import { BREEDS, BREED_IDS, DEFAULT_CONFIG, LOCATIONS, SEASON_TINT, simulateYears, type BreedId } from '../lib/coop/yearsSim';
 import {
@@ -54,7 +60,44 @@ const TIER_LABEL: Record<CoopTier, string> = { base: 'Base', starter: 'Starter',
 /** Simulated DoorCell speed: full 280 mm stroke in 4 s. */
 const DOOR_SPEED_MM_PER_S = 70;
 
-const tierUrl = showcaseCoopUrl;
+/** Simulated speeds for the other moving parts (doors, bin, roost, gantry, egg arm). */
+const PART_SPEED = { mm: 160, deg: 45 } as const;
+
+const VERSION_SHORT: Record<CoopVersionId, string> = { 'CT_COOP_A-revA': 'Rev A', 'CT_COOP_A-revB': 'Rev B' };
+const isVersion = (v: string | null): v is CoopVersionId => !!v && (COOP_VERSION_IDS as string[]).includes(v);
+/** ?ver=revA|revB or the full id. */
+const versionFromParam = (v: string | null): CoopVersionId => {
+  if (!v) return CURRENT_COOP_VERSION;
+  const full = v.startsWith('CT_COOP_A-') ? v : `CT_COOP_A-${v}`;
+  return isVersion(full) ? full : CURRENT_COOP_VERSION;
+};
+
+type PartRigNode = { node: THREE.Object3D; baseQ: THREE.Quaternion; baseP: THREE.Vector3; chain: Array<{ id: string; motion: CoopMovingPart['motion'] }> };
+
+/** Every node that a version's moving parts (other than the DoorCell door) move, with its rest transform. */
+function buildPartRig(root: THREE.Object3D, version: CoopVersion): PartRigNode[] {
+  const out: PartRigNode[] = [];
+  root.traverse((o) => {
+    if (!o.name || !o.parent) return;
+    const parentOwned = o.parent.name && chainForNode(version, o.parent.name).length > 0;
+    if (parentOwned) return; // a child moves with its parent
+    const chain = chainForNode(version, o.name).filter((p) => p.id !== 'door');
+    if (!chain.length) return;
+    out.push({ node: o, baseQ: o.quaternion.clone(), baseP: o.position.clone(), chain: chain.map((p) => ({ id: p.id, motion: p.motion })) });
+  });
+  return out;
+}
+
+/** Put each node at its pose: rotation Q * Q0, position Q * p0 + t (all in the mm parent space). */
+function applyPartRig(rig: PartRigNode[], pose: Record<string, number>) {
+  const q = new THREE.Quaternion();
+  for (const r of rig) {
+    const t = chainTransform(r.chain, pose);
+    q.set(t.quaternion[0], t.quaternion[1], t.quaternion[2], t.quaternion[3]);
+    r.node.quaternion.copy(q).multiply(r.baseQ);
+    r.node.position.copy(r.baseP).applyQuaternion(q).add(new THREE.Vector3(t.position[0], t.position[1], t.position[2]));
+  }
+}
 
 const isTier = (v: string | null): v is CoopTier => !!v && (COOP_TIERS as readonly string[]).includes(v);
 
@@ -153,7 +196,12 @@ export default function CoopDemoPage() {
   const initialWeek = Math.max(0, Math.min(initialYears * 52 - 1, Math.round(Number(params.get('week')) || 0)));
   const initialLoc: LocationId = isLocation(params.get('loc')) ? (params.get('loc') as LocationId) : 'socal';
 
+  const [versionId, setVersionId] = useState<CoopVersionId>(versionFromParam(params.get('ver')));
+  const version = COOP_VERSIONS[versionId];
   const [tier, setTier] = useState<CoopTier>(initialTier);
+  const [pose, setPose] = useState<Record<string, number>>(() => restPose(getCoopVersion(versionFromParam(params.get('ver')))));
+  const [partTargets, setPartTargets] = useState<Record<string, number>>(() => restPose(getCoopVersion(versionFromParam(params.get('ver')))));
+  const [routine, setRoutine] = useState<{ id: string; step: number } | null>(null);
   const [target, setTarget] = useState(initialDoor);
   const [travel, setTravel] = useState(initialDoor);
   const [estop, setEstop] = useState(false);
@@ -183,16 +231,22 @@ export default function CoopDemoPage() {
   const targetRef = useRef(initialDoor);
   const estopRef = useRef(false);
   const rigRef = useRef<DoorRig | null>(null);
+  const partRigRef = useRef<PartRigNode[]>([]);
+  const poseRef = useRef<Record<string, number>>(pose);
+  const partTargetsRef = useRef<Record<string, number>>(partTargets);
+  const versionRef = useRef<CoopVersion>(version);
   const hensRef = useRef<Map<string, THREE.Object3D[]>>(new Map());
   const lightsRef = useRef<{ scene: THREE.Scene; hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight; ground: THREE.MeshStandardMaterial } | null>(null);
   const holderRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const cacheRef = useRef(new Map<CoopTier, THREE.Group>());
+  const cacheRef = useRef(new Map<string, THREE.Group>());
   const loader = useMemo(() => createGltfLoader(), []); // shared Draco/Meshopt-capable loader
 
   targetRef.current = target;
   estopRef.current = estop;
+  partTargetsRef.current = partTargets;
+  versionRef.current = version;
 
   // Three.js scene, created once.
   useEffect(() => {
@@ -242,6 +296,26 @@ export default function CoopDemoPage() {
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
+      if (!estopRef.current && partRigRef.current.length) {
+        const cur = poseRef.current;
+        const tgt = partTargetsRef.current;
+        let changed = false;
+        const nextPose: Record<string, number> = { ...cur };
+        for (const part of versionRef.current.moving) {
+          if (part.id === 'door') continue;
+          const c = cur[part.id] ?? part.motion.rest;
+          const t = tgt[part.id] ?? c;
+          if (Math.abs(t - c) > 1e-3) {
+            nextPose[part.id] = stepToward(c, t, PART_SPEED[part.unit], dt);
+            changed = true;
+          }
+        }
+        if (changed) {
+          poseRef.current = nextPose;
+          applyPartRig(partRigRef.current, nextPose);
+          setPose(nextPose);
+        }
+      }
       const next = stepTravel(travelRef.current, targetRef.current, DOOR_SPEED_MM_PER_S, dt, estopRef.current);
       if (next !== travelRef.current) {
         travelRef.current = next;
@@ -317,6 +391,42 @@ export default function CoopDemoPage() {
     frameCamera(v);
   }, [frameCamera]);
 
+  // A version that ships one file shows it for every tier.
+  const modelKey = `${versionId}:${version.glb[tier] ?? version.glb.default}`;
+
+  // Switching versions starts that version's parts at rest.
+  useEffect(() => {
+    const rest = restPose(version);
+    poseRef.current = rest;
+    setPose(rest);
+    setPartTargets(rest);
+    setRoutine(null);
+  }, [version]);
+
+  // Routines: send each step's targets, move on once every joint has arrived.
+  useEffect(() => {
+    if (!routine || estop) return;
+    const r = version.routines.find((x) => x.id === routine.id);
+    if (!r) return;
+    const step = r.steps[routine.step];
+    if (!step) { setRoutine(null); return; }
+    setPartTargets((t) => ({ ...t, ...step.set }));
+  }, [routine, version, estop]);
+  useEffect(() => {
+    if (!routine) return;
+    const r = version.routines.find((x) => x.id === routine.id);
+    const step = r?.steps[routine.step];
+    if (!step) return;
+    const arrived = Object.entries(step.set).every(([id, v]) => Math.abs((pose[id] ?? 0) - v) < 0.05);
+    if (arrived) setRoutine({ id: routine.id, step: routine.step + 1 });
+  }, [pose, routine, version]);
+
+  const setPart = useCallback((part: CoopMovingPart, value: number) => {
+    setRoutine(null);
+    setPartTargets((t) => ({ ...t, [part.id]: clampValue(part.motion, value) }));
+  }, []);
+  const broken = brokenInterlocks(version, partTargets);
+
   // Load (or reuse) the selected tier.
   useEffect(() => {
     let cancelled = false;
@@ -326,6 +436,10 @@ export default function CoopDemoPage() {
       holder.clear();
       holder.add(model);
       rigRef.current = buildRig(model);
+      // Rest transforms are captured once per loaded model, before anything moves it.
+      if (!model.userData.partRig) model.userData.partRig = buildPartRig(model, version);
+      partRigRef.current = model.userData.partRig as PartRigNode[];
+      applyPartRig(partRigRef.current, poseRef.current);
       hensRef.current = findHens(model);
       placeHensInRun(model, hensRef.current);
       if (rigRef.current) applyRig(rigRef.current, travelRef.current);
@@ -333,12 +447,12 @@ export default function CoopDemoPage() {
         framedRef.current = true;
         frameCamera(viewRef.current);
       }
-      cacheRef.current.set(tier, model);
+      cacheRef.current.set(modelKey, model);
       setLoadedTier(tier);
       setLoading(false);
       setError(rigRef.current ? null : 'This model has no pop_door nodes, so the door cannot be animated.');
     };
-    const cached = cacheRef.current.get(tier);
+    const cached = cacheRef.current.get(modelKey);
     if (cached) {
       show(cached);
       return;
@@ -347,7 +461,7 @@ export default function CoopDemoPage() {
     setProgress(null);
     setError(null);
     // Stream the 3-6 MB file so the bar shows real progress, then parse it in place.
-    const url = tierUrl(tier);
+    const url = coopModelUrl(versionId, tier);
     void (async () => {
       try {
         const res = await fetch(url);
@@ -378,13 +492,13 @@ export default function CoopDemoPage() {
       } catch (e) {
         if (cancelled) return;
         setLoading(false);
-        setError(`Could not load the ${TIER_LABEL[tier]} coop model: ${describeModelLoadError(e)}`);
+        setError(`Could not load the ${VERSION_SHORT[versionId]} ${TIER_LABEL[tier]} coop model: ${describeModelLoadError(e)}`);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [tier, loader, frameCamera]);
+  }, [modelKey, versionId, version, tier, loader, frameCamera]);
 
   // Years simulator -> 3D: season tint, sun height/strength from day length, which hens show.
   useEffect(() => {
@@ -468,6 +582,24 @@ export default function CoopDemoPage() {
           <Paper elevation={0} sx={{ width: { md: 340 }, bgcolor: C.surface, border: `1px solid ${C.accent}44`, borderRadius: 2, p: 2 }}>
             <Stack spacing={2}>
               <Box>
+                <Typography sx={{ color: C.gold, fontWeight: 700, mb: 1 }}>Coop version</Typography>
+                <ToggleButtonGroup
+                  exclusive
+                  size="small"
+                  value={versionId}
+                  onChange={(_, v: CoopVersionId | null) => v && setVersionId(v)}
+                  aria-label="Coop version"
+                  sx={{ '& .MuiToggleButton-root': { color: C.goldMuted, borderColor: `${C.accent}88` }, '& .Mui-selected': { color: `${C.white} !important`, bgcolor: `${C.accent} !important` } }}
+                >
+                  {COOP_VERSION_IDS.map((id) => (
+                    <ToggleButton key={id} value={id} data-testid={`version-${id}`}>{VERSION_SHORT[id]}{id === CURRENT_COOP_VERSION ? ' (latest)' : ''}</ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+                <Typography sx={{ color: C.goldMuted, fontSize: 12, mt: 0.75 }}>{version.summary}</Typography>
+              </Box>
+
+              {Object.keys(version.glb).length > 2 && (
+              <Box>
                 <Typography sx={{ color: C.gold, fontWeight: 700, mb: 1 }}>Tier</Typography>
                 <ToggleButtonGroup
                   exclusive
@@ -482,6 +614,7 @@ export default function CoopDemoPage() {
                   ))}
                 </ToggleButtonGroup>
               </Box>
+              )}
 
               <Box>
                 <Typography sx={{ color: C.gold, fontWeight: 700, mb: 1 }}>View</Typography>
@@ -554,12 +687,72 @@ export default function CoopDemoPage() {
                   {estop ? 'Reset E-STOP' : 'E-STOP'}
                 </Button>
                 <Typography sx={{ color: C.goldMuted, fontSize: 12, mt: 0.75 }}>
-                  Simulated E-STOP: freezes door motion in this viewer only. It does not talk to real hardware.
+                  Simulated E-STOP: freezes every moving part in this viewer only. It does not talk to real hardware.
                 </Typography>
                 {estop && (
                   <Alert severity="error" variant="filled" sx={{ mt: 1 }} data-testid="coop-estop-banner">
                     E-STOP (Simulated) · door frozen at {travel.toFixed(0)} mm
                   </Alert>
+                )}
+              </Box>
+
+              <Box data-testid="coop-moving-parts">
+                <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
+                  <Typography sx={{ color: C.gold, fontWeight: 700 }}>Moving parts</Typography>
+                  <Chip size="small" label="Simulated" variant="outlined" sx={{ color: C.goldMuted, borderColor: C.goldMuted }} />
+                </Stack>
+                {version.moving.filter((p) => p.id !== 'door').map((part) => (
+                  <Box key={part.id} sx={{ mb: 1 }}>
+                    <Stack direction="row" justifyContent="space-between">
+                      <Typography sx={{ color: C.white, fontSize: 13 }}>{part.label}</Typography>
+                      <Typography sx={{ color: C.goldMuted, fontSize: 12 }} data-testid={`part-value-${part.id}`}>
+                        {(pose[part.id] ?? part.motion.rest).toFixed(0)} {part.unit === 'deg' ? '°' : 'mm'}
+                      </Typography>
+                    </Stack>
+                    <Slider
+                      size="small"
+                      value={partTargets[part.id] ?? part.motion.rest}
+                      min={part.motion.range[0]}
+                      max={part.motion.range[1]}
+                      step={part.unit === 'deg' ? 1 : 5}
+                      disabled={estop}
+                      onChange={(_, v) => setPart(part, Array.isArray(v) ? v[0] : v)}
+                      aria-label={part.label}
+                      data-testid={`part-slider-${part.id}`}
+                      sx={{ color: C.accent, mx: 1, width: 'calc(100% - 16px)', py: 1 }}
+                    />
+                    <Typography sx={{ color: C.goldMuted, fontSize: 11 }}>
+                      {part.drive.label}{part.drive.proposed ? ' (proposed)' : ''}
+                      {part.switches.length ? ` · switches: ${part.switches.map((sw) => sw.label).join(', ')}` : ''}
+                    </Typography>
+                  </Box>
+                ))}
+                {broken.map((i) => (
+                  <Alert key={i.id} severity="warning" sx={{ mt: 1 }} data-testid={`interlock-${i.id}`}>{i.rule}</Alert>
+                ))}
+                {version.routines.length > 0 && (
+                  <Box sx={{ mt: 1.5 }}>
+                    <Typography sx={{ color: C.gold, fontWeight: 700, mb: 1 }}>Robot routines</Typography>
+                    <Stack spacing={1}>
+                      {version.routines.map((r) => (
+                        <Button
+                          key={r.id}
+                          variant={routine?.id === r.id ? 'contained' : 'outlined'}
+                          disabled={estop}
+                          onClick={() => setRoutine(routine?.id === r.id ? null : { id: r.id, step: 0 })}
+                          data-testid={`routine-${r.id}`}
+                          title={r.about}
+                          sx={{ borderColor: C.accent, color: routine?.id === r.id ? C.white : C.accent, bgcolor: routine?.id === r.id ? C.accent : undefined, justifyContent: 'space-between' }}
+                        >
+                          <span>{r.label}</span>
+                          <span style={{ fontSize: 11 }}>{routine?.id === r.id ? `${r.steps[routine.step]?.label ?? 'Done'} · ${Math.min(routine.step + 1, r.steps.length)}/${r.steps.length}` : `${r.steps.length} steps`}</span>
+                        </Button>
+                      ))}
+                    </Stack>
+                  </Box>
+                )}
+                {version.notAnimated.length > 0 && (
+                  <Typography sx={{ color: C.goldMuted, fontSize: 11, mt: 1 }}>Not animated in this model yet: {version.notAnimated.join(', ')}.</Typography>
                 )}
               </Box>
 

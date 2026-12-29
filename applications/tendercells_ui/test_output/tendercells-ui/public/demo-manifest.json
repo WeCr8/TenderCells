@@ -35,6 +35,11 @@
    "summary": "Door and latch controls, internal conditions, devices, schedules, flock records, camera views, and egg workflows."
   },
   {
+   "name": "Chicken Tender coop in 3D",
+   "url": "https://tendercells.com/app/demo/coop",
+   "summary": "A three.js view of the versioned CT_COOP_A coop. Rev B (latest, Dec 2026) shows the open shavings bin level with the door and nests, a fold-up roost, a nest box lid, the SO-101 egg arm on its wall mount, the bedding tiller on the ceiling gantry, rodent mesh and corrugated roofs; every moving part has a slider, interlocks show as warnings, and four robot routines play (turn the bedding, level the bedding, check the nests, bedding clean-out). Rev A (Nov 2026) keeps its four tiers. DoorCell V1.4 slide door (0-280 mm) with a simulated E-STOP. URL params: ?ver=revA|revB&tier=base|starter|plus|pro&door=<0-280>&view=overview|door|flock. Simulated only."
+  },
+  {
    "name": "WatchTower AI predator monitoring",
    "summary": "Solar pole-mounted predator monitor concept with cameras, local alerts, and student-friendly hardware/software learning paths."
   },

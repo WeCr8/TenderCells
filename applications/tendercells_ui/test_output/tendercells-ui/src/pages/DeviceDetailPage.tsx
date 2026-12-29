@@ -1,5 +1,6 @@
 // DeviceDetailPage.tsx - Individual device detail view
 import React, { useState } from 'react';
+import { COOP_VERSIONS, CURRENT_COOP_VERSION } from '../lib/coop/coopVersions';
 import { useParams } from 'react-router-dom';
 import {
   Box,
@@ -26,6 +27,9 @@ import TimelineIcon from '@mui/icons-material/Timeline';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
+
+/** Coop version that new Chicken Tender devices ship with (lib/coop/coopVersions.ts). */
+const currentCoop = COOP_VERSIONS[CURRENT_COOP_VERSION];
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -127,8 +131,25 @@ export default function DeviceDetailPage({
                       Model File
                     </Typography>
                     <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                      CT_COOP_A_showcase_starter.glb
+                      {currentCoop.glb.starter ?? currentCoop.glb.default}
                     </Typography>
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      Coop version
+                    </Typography>
+                    <Typography variant="body2">{currentCoop.label}</Typography>
+                  </Box>
+                  <Box data-testid="coop-moving-parts-list">
+                    <Typography variant="caption" color="text.secondary">
+                      Moving parts, drives and switches
+                    </Typography>
+                    {currentCoop.moving.map((p) => (
+                      <Typography key={p.id} variant="body2" sx={{ fontSize: '0.8rem' }}>
+                        {p.label}: {p.motion.range[0]} to {p.motion.range[1]} {p.unit === 'deg' ? '°' : 'mm'} · {p.drive.label}{p.drive.proposed ? ' (proposed)' : ''}
+                        {p.switches.length ? ` · ${p.switches.map((sw) => sw.label).join(', ')}` : ''}
+                      </Typography>
+                    ))}
                   </Box>
                 </Stack>
               </CardContent>

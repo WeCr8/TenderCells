@@ -4,12 +4,17 @@
 // (2026-11-23f export: 3 open nest boxes, feeder off the ramp, mixed flock of 4 hens,
 // DoorCell V1.4 slide door). Sizes: base ~3.3 MB, starter ~3.4 MB, plus/pro ~6.3 MB.
 //
+// 2026-12-29: coops are versioned (coopVersions.ts). showcaseCoopUrl() keeps serving rev A's tier files;
+// coopModelUrl(version, tier) serves any version, and the yard and /demo/coop use the current version.
+//
 // FIX(2026-11-24): the /demo Property Twin drew every Chicken Tender as a box with a cone
 // roof (createHardwareMesh / createPlaceholderCoop), so the updated coop only showed on
 // /demo/coop. The viewport now swaps that placeholder for the starter showcase GLB once
 // the page has painted. The file names never change between exports, so the URL carries
 // the export id as a query string: browsers holding an older copy (Firebase serves .glb
 // with max-age=3600) fetch the new one.
+
+import { getCoopVersion, type CoopVersionId } from './coopVersions';
 
 export const COOP_TIERS = ['base', 'starter', 'plus', 'pro'] as const;
 export type CoopTier = (typeof COOP_TIERS)[number];
@@ -30,7 +35,23 @@ export const FULL_COOP_TIER: CoopTier = 'plus';
  * @returns e.g. "/app/models/chicken-tender/CT_COOP_A_showcase_plus.glb?v=2026-11-23f"
  */
 export function showcaseCoopUrl(tier: CoopTier): string {
-  return `${import.meta.env.BASE_URL}models/chicken-tender/CT_COOP_A_showcase_${tier}.glb?v=${SHOWCASE_COOP_EXPORT}`;
+  return coopModelUrl(LEGACY_VERSION, tier);
+}
+
+/** Version whose GLBs carry the original tier files (rev A, export 2026-11-23f). */
+const LEGACY_VERSION: CoopVersionId = 'CT_COOP_A-revA';
+
+/**
+ * URL of a coop version's showcase GLB. A version that ships one file uses it for every tier.
+ *
+ * @param versionId - Coop version (lib/coop/coopVersions.ts)
+ * @param tier - Coop tier
+ * @returns e.g. "/app/models/chicken-tender/CT_COOP_A_showcase_revB.glb?v=2026-12-29b"
+ */
+export function coopModelUrl(versionId: CoopVersionId, tier: CoopTier): string {
+  const v = getCoopVersion(versionId);
+  const file = v.glb[tier] ?? v.glb.default;
+  return `${import.meta.env.BASE_URL}models/chicken-tender/${file}?v=${v.exportId}`;
 }
 
 type NavigatorWithConnection = Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
